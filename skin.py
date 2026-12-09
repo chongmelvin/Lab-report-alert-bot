@@ -10,6 +10,9 @@ import re
 STEALTH = os.environ.get("STEALTH", "1") != "0"
 
 WORDS = [
+    ("DOUBLE DOZEN", "BAND PAIR"), ("DOUBLE COLUMN", "LANE PAIR"),
+    ("Double dozen", "Band pair"), ("double dozen", "band pair"), ("dozen", "band"),
+    ("Double column", "Lane pair"), ("double column", "lane pair"), ("column", "lane"),
     ("TOP 5", "HIGHEST 5"), ("LAST 5", "LOWEST 5"),
     ("Roulette: ", ""), ("roulette", "log"),
     ("Profit vs loss", "Gain vs dip"), ("profit vs loss", "gain vs dip"),
@@ -35,11 +38,13 @@ CSV_NAME = "log_export.csv" if STEALTH else "all_70_results.csv"
 
 HELP_STEALTH = (
     "Field Notes Logger\n\n"
-    "Paste a series of readings (0-36), separated by spaces, commas or new lines. "
-    "I send back transition charts, a ranking of the 70 grouping sets, and a score "
-    "history for each.\n\n"
-    "Optional: add goal=50 floor=200 to the message to change the limits used in the "
-    "follow-up. /key shows how ring positions map to readings."
+    "Send a photo of the readings grid (best as a file, so it isn't compressed) or paste the "
+    "readings as text (0-36). The first reading is the latest, the last is the oldest, like "
+    "the grid on screen. For text in the other direction add 'oldest first'.\n\n"
+    "I send back four sections: history charts, two paired-band analyses, and the ranking of "
+    "the 70 grouping sets, each with a goal/floor follow-up.\n\n"
+    "Optional: add goal=50 floor=200 to the message or photo caption to change the limits. "
+    "/key shows ring positions if RING_LABELS=positions."
 )
 
 if STEALTH:

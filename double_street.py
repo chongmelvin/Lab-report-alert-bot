@@ -66,8 +66,10 @@ class Result:
     rounds_played: int = 0
 
 
-def simulate(index, bits, spins, target=None, stop_loss=None):
-    cov = covered_numbers(bits)
+def run(spins, cover, n_bets, payout, target=None, stop_loss=None):
+    """Generic martingale run. `cover` = set of numbers that win, `n_bets` = number of
+    equal bets placed each round, `payout` = X:1 on the winning bet.
+    Returns the Result fields as a dict."""
     unit = BASE_UNIT
     profit = 0
     history = [0]
@@ -76,11 +78,11 @@ def simulate(index, bits, spins, target=None, stop_loss=None):
     max_stake, max_round = 0, 0
     reason = None
     for r, s in enumerate(spins, 1):
-        stake = unit * N_BETS
+        stake = unit * n_bets
         if stake > max_stake:
             max_stake, max_round = stake, r
-        if s in cov:
-            profit += PAYOUT * unit - (N_BETS - 1) * unit
+        if s in cover:
+            profit += payout * unit - (n_bets - 1) * unit
             won += 1
             cw += 1
             cl = 0
@@ -100,8 +102,14 @@ def simulate(index, bits, spins, target=None, stop_loss=None):
         if stop_loss is not None and profit <= -stop_loss:
             reason = "stop"
             break
-    return Result(index, bits, profit, won, lost, best_w, best_l,
-                  max_stake, max_round, history, reason, len(history) - 1)
+    return dict(profit=profit, rounds_won=won, rounds_lost=lost, max_win_streak=best_w,
+                max_lose_streak=best_l, max_stake=max_stake, max_stake_round=max_round,
+                history=history, exit_reason=reason, rounds_played=len(history) - 1)
+
+
+def simulate(index, bits, spins, target=None, stop_loss=None):
+    return Result(index, bits, **run(spins, covered_numbers(bits), N_BETS, PAYOUT,
+                                     target, stop_loss))
 
 
 def analyse(spins, target=None, stop_loss=None):

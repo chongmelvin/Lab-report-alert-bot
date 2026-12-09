@@ -6,7 +6,7 @@ from collections import Counter
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
-from matplotlib.patches import Wedge, Circle
+from matplotlib.patches import Wedge, Circle, FancyBboxPatch, Patch
 
 import skin
 from skin import tr
@@ -203,4 +203,108 @@ def profit_curves_stops(results, n_spins, target, stop_loss):
     ax.set_ylabel(tr("Cumulative profit (units, symlog scale)"))
     ax.set_title(tr(f"Target +{target} / stop loss -{stop_loss}: each line ends where its session ends"))
     ax.legend(loc="center left", bbox_to_anchor=(1.01, 0.5), frameon=False, fontsize=9)
+    return _png(fig, 130)
+
+
+# ---------------------------------------------------------------------------------
+# Section 2 / 3 charts (dozens, columns)
+# ---------------------------------------------------------------------------------
+GROUP_COLORS = {1: "#EF767A", 2: "#456990", 3: "#49BEAA"}   # 1st / 2nd / 3rd dozen or column
+ZERO_COLOR = "#8f9399"
+WIN_COLOR, LOSS_COLOR = "#2e9e5b", "#d64545"
+COMBO_COLORS = ["#3b6ea5", "#8e5ea2", "#e08a1e"]
+
+
+def number_grid(numbers, colors, legend, title, cols=20):
+    """Tiles like the casino screen: numbers[0] (latest) top-left, last (oldest) bottom-right."""
+    rows = math.ceil(len(numbers) / cols)
+    fig = Figure(figsize=(cols * 0.62 + 0.3, rows * 0.62 + 1.9))
+    ax = fig.add_axes([0.01, 0.2, 0.98, 0.62])
+    ax.set_xlim(0, cols)
+    ax.set_ylim(rows + 0.45, -0.55)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    for i, (n, col) in enumerate(zip(numbers, colors)):
+        r, k = divmod(i, cols)
+        ax.add_patch(FancyBboxPatch((k + 0.06, r + 0.06), 0.88, 0.88,
+                                    boxstyle="round,pad=0,rounding_size=0.14", fc=col, ec="none"))
+        ax.text(k + 0.5, r + 0.5, str(n), ha="center", va="center", color="white",
+                fontsize=12, fontweight="bold")
+    ax.text(0.05, -0.3, "\u25b6 latest", fontsize=9, color="#555555", va="center")
+    ax.text(cols - 0.05, rows + 0.25, "oldest \u25c0", fontsize=9, color="#555555",
+            va="center", ha="right")
+    fig.text(0.015, 0.93, title, fontsize=15, ha="left", va="center")
+    fig.legend(handles=[Patch(color=col, label=lab) for lab, col in legend],
+               loc="lower center", ncol=len(legend), frameon=False, fontsize=10,
+               bbox_to_anchor=(0.5, 0.02))
+    return _png(fig, 130)
+
+
+def group_grid(numbers, kind, group_of, names, title):
+    colors = [ZERO_COLOR if n == 0 else GROUP_COLORS[group_of(kind, n)] for n in numbers]
+    legend = [(names[g], GROUP_COLORS[g]) for g in (1, 2, 3)] + [("0 (zero)", ZERO_COLOR)]
+    return number_grid(numbers, colors, [(tr(a), b) for a, b in legend], tr(title))
+
+
+def winloss_grid(numbers, flags, title):
+    colors = [WIN_COLOR if f else LOSS_COLOR for f in flags]
+    legend = [("Win", WIN_COLOR), ("Loss (zero counts as a loss)", LOSS_COLOR)]
+    return number_grid(numbers, colors, legend, tr(title))
+
+
+def band_profit_bars(results, labels, title, target=None, stop_loss=None):
+    """Final profit of each combination as bars (green = profit, red = loss)."""
+    fig = Figure(figsize=(9, 5))
+    ax = fig.add_subplot()
+    xs = range(len(results))
+    vals = [r.profit for r in results]
+    ax.bar(xs, vals, color=[WIN_COLOR if v > 0 else LOSS_COLOR if v < 0 else GREY for v in vals],
+           width=0.55)
+    ax.axhline(0, color="black", lw=1)
+    if target is not None:
+        ax.axhline(target, color=WIN_COLOR, ls="--", lw=1)
+        ax.axhline(-stop_loss, color=LOSS_COLOR, ls="--", lw=1)
+    span = max(max(map(abs, vals + [target or 0, stop_loss or 0])), 1)
+    for x, r in zip(xs, results):
+        extra = {"target": f"\ntarget @ round {r.rounds_played}",
+                 "stop": f"\nstop loss @ round {r.rounds_played}", None: ""}[r.exit_reason] \
+            if target is not None else ""
+        ax.text(x, r.profit + (0.02 * span if r.profit >= 0 else -0.02 * span),
+                tr(f"{r.profit:+d}{extra}"), ha="center",
+                va="bottom" if r.profit >= 0 else "top", fontsize=10)
+    ax.set_xticks(list(xs))
+    ax.set_xticklabels([tr(labels[r.index]) for r in results])
+    if max(abs(v) for v in vals) > 20 * 50:
+        ax.set_yscale("symlog", linthresh=50)
+        ax.margins(y=0.25)
+    for sp in ("top", "right"):
+        ax.spines[sp].set_visible(False)
+    ax.set_ylabel(tr("Final profit (units)"))
+    ax.set_title(tr(title))
+    return _png(fig, 130)
+
+
+def band_curves(results, labels, n_spins, title, target=None, stop_loss=None):
+    fig = Figure(figsize=(11, 5.5))
+    ax = fig.add_subplot()
+    for r, col in zip(results, COMBO_COLORS):
+        h = r.history
+        ax.plot(range(len(h)), h, color=col, lw=1.6, label=tr(f"{labels[r.index]}  ({r.profit:+d})"))
+        ax.plot(len(h) - 1, h[-1], "o", color=col, ms=6)
+    ax.axhline(0, color="black", lw=0.8)
+    if target is not None:
+        ax.axhline(target, color=WIN_COLOR, ls="--", lw=1)
+        ax.axhline(-stop_loss, color=LOSS_COLOR, ls="--", lw=1)
+        ax.text(n_spins, target, tr(f" target +{target}"), color=WIN_COLOR, va="bottom", ha="right", fontsize=9)
+        ax.text(n_spins, -stop_loss, tr(f" stop loss -{stop_loss}"), color=LOSS_COLOR, va="top", ha="right", fontsize=9)
+    ax.set_xlim(0, n_spins)
+    ax.set_yscale("symlog", linthresh=50)
+    ax.margins(y=0.12)
+    ax.grid(axis="y", alpha=0.2)
+    for sp in ("top", "right"):
+        ax.spines[sp].set_visible(False)
+    ax.set_xlabel(tr("Round (1 = oldest number)"))
+    ax.set_ylabel(tr("Cumulative profit (units, symlog scale)"))
+    ax.set_title(tr(title))
+    ax.legend(loc="center left", bbox_to_anchor=(1.01, 0.5), frameon=False, fontsize=10)
     return _png(fig, 130)
