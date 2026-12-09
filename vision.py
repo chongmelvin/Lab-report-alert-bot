@@ -21,7 +21,7 @@ from PIL import Image
 PROVIDER = os.environ.get("VISION_PROVIDER", "gemini").lower()
 CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5")
 # Check Google AI Studio for the current free Flash model name if this one stops working.
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash")
 COLS = 20
 
 PROMPT = (
