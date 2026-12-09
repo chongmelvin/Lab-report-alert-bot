@@ -4,6 +4,10 @@ Layout assumed (same as the casino screen): rows of tiles, read left to right an
 top to bottom; the top-left tile is the LATEST number, the bottom-right the OLDEST.
 Each photo is read 2x (3x if the passes disagree) and the majority value wins per
 tile, with any tile that wasn't unanimous reported back to the user.
+
+Providers (env VISION_PROVIDER):
+  gemini  (default, free tier)  needs GEMINI_API_KEY, model GEMINI_MODEL
+  claude  (paid)                needs ANTHROPIC_API_KEY, model CLAUDE_MODEL
 """
 import asyncio
 import base64
@@ -14,7 +18,10 @@ from collections import Counter
 
 from PIL import Image
 
-MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5")
+PROVIDER = os.environ.get("VISION_PROVIDER", "gemini").lower()
+CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5")
+# Check Google AI Studio for the current free Flash model name if this one stops working.
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
 COLS = 20
 
 PROMPT = (
@@ -52,7 +59,7 @@ async def _ask_claude(b64):
     import anthropic  # imported lazily so text-only use doesn't need the key
     client = anthropic.AsyncAnthropic()
     resp = await client.messages.create(
-        model=MODEL,
+        model=CLAUDE_MODEL,
         max_tokens=2000,
         messages=[{"role": "user", "content": [
             {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": b64}},
@@ -60,6 +67,56 @@ async def _ask_claude(b64):
         ]}],
     )
     return "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
+
+
+async def _post_json(url, headers, body):
+    import httpx  # already installed as a python-telegram-bot dependency
+    async with httpx.AsyncClient(timeout=60) as client:
+        r = await client.post(url, headers=headers, json=body)
+    try:
+        data = r.json()
+    except Exception:
+        data = {}
+    return r.status_code, data
+
+
+async def _ask_gemini(b64):
+    key = os.environ.get("GEMINI_API_KEY")
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
+    body = {
+        "contents": [{"parts": [
+            {"inline_data": {"mime_type": "image/jpeg", "data": b64}},
+            {"text": PROMPT},
+        ]}],
+        "generationConfig": {"responseMimeType": "application/json", "maxOutputTokens": 4000},
+    }
+    status, data = await _post_json(url, {"x-goog-api-key": key}, body)
+    if status == 429:
+        raise GridError("The free Gemini limit has been reached for now. Try again in a minute "
+                        "(or tomorrow if it's the daily limit), or paste the numbers as text.")
+    if status != 200:
+        msg = (data.get("error") or {}).get("message", "")[:150]
+        raise GridError(f"The image reader returned an error ({status}). {msg}".strip())
+    try:
+        parts = data["candidates"][0]["content"]["parts"]
+        return "".join(p.get("text", "") for p in parts)
+    except (KeyError, IndexError, TypeError):
+        raise GridError("The image reader sent back nothing usable (the photo may have been "
+                        "blocked). Try another photo or paste the numbers as text.")
+
+
+def configured():
+    """True if the chosen provider has its API key."""
+    var = "ANTHROPIC_API_KEY" if PROVIDER == "claude" else "GEMINI_API_KEY"
+    return bool(os.environ.get(var))
+
+
+def missing_key_name():
+    return "ANTHROPIC_API_KEY" if PROVIDER == "claude" else "GEMINI_API_KEY"
+
+
+async def _ask(b64):
+    return await (_ask_claude(b64) if PROVIDER == "claude" else _ask_gemini(b64))
 
 
 def _flatten(text):
@@ -81,8 +138,9 @@ def _flatten(text):
         raise GridError("Couldn't understand the grid that was read.") from e
 
 
-async def read_grid(img_bytes, ask=_ask_claude):
+async def read_grid(img_bytes, ask=None):
     """Returns (numbers newest-first, uncertain tile positions 1-based)."""
+    ask = ask or _ask
     b64 = base64.b64encode(prepare(img_bytes)).decode()
     texts = await asyncio.gather(ask(b64), ask(b64))
     passes = [_flatten(t) for t in texts]
